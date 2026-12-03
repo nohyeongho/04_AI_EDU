@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>세트모델 설명 해석·번역 전처리 Tool</title>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --primary-hover: #4338ca;
+            --primary-light: #eef2ff;
+            --success: #10b981;
+            --success-hover: #059669;
+            --success-light: #ecfdf5;
+            --warning: #f59e0b;
+            --warning-light: #fffbeb;
+            --danger: #ef4444;
+            --danger-light: #fef2f2;
+            --text-dark: #0f172a;
+            --text-mid: #475569;
+            --text-light: #94a3b8;
+            --bg-page: #f1f5f9;
+            --card-bg: #ffffff;
+            --border: #e2e8f0;
+            --radius-lg: 16px;
+            --radius-md: 10px;
+            --radius-sm: 6px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-page);
+            color: var(--text-dark);
+            min-height: 100vh;
+            padding: 24px 20px;
+        }
+
+        .main-wrapper {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        /* ── Header ── */
+        .header-card {
+            background: var(--card-bg);
+            border-radius: var(--radius-lg);
+            padding: 22px 30px;
+            border: 1px solid var(--border);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.04);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .header-title-box {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .header-icon {
+            width: 48px;
+            height: 48px;
+            background: linear-gradient(135deg, #4f46e5 0%, #3730a3 100%);
+            color: white;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 10px rgba(79, 70, 229, 0.3);
+        }
+
+        .header-title-box h1 {
+            font-size: 22px;
+            font-weight: 800;
+            color: var(--text-dark);
+            margin-bottom: 4px;
+            letter-spacing: -0.4px;
+        }
+
+        .header-title-box p {
+            font-size: 13px;
+            color: var(--text-mid);
+        }
+
+        .engine-badge {
+            background: #ecfdf5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+            padding: 6px 14px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* ── Multi-file Selector Card ── */
+        .multi-files-card {
+            background: var(--card-bg);
+            border-radius: var(--radius-lg);
+            padding: 24px 30px;
+            border: 1px solid var(--border);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.04);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .files-card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .files-header-title {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--text-dark);
+        }
+
+        .folder-tag {
+            background: var(--primary-light);
+            color: var(--primary);
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .files-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .file-table-wrapper {
+            max-height: 280px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            background: #ffffff;
+        }
+
+        .file-select-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            text-align: left;
+        }
+
+        .file-select-table th {
+            background: #f8fafc;
+            color: var(--text-mid);
+            font-weight: 600;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 5;
+        }
+
+        .file-select-table td {
+            padding: 11px 14px;
+            border-bottom: 1px solid #f1f5f9;
+            color: var(--text-dark);
+        }
+
+        .file-select-table tr:hover td {
+            background: #f8fafc;
+        }
+
+        .file-row-selected td {
+            background: #f5f7ff !important;
+        }
+
+        /* ── Options & Action Bar ── */
+        .action-bar-box {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+            padding-top: 6px;
+        }
+
+        .overwrite-option-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-dark);
+            cursor: pointer;
+            padding: 8px 14px;
+            border-radius: var(--radius-sm);
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            user-select: none;
+        }
+
+        .overwrite-option-label input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
+            accent-color: var(--primary);
+            cursor: pointer;
+        }
+
+        .main-buttons-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .btn-translate {
+            background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
+            color: white;
+            border: none;
+            border-radius: var(--radius-md);
+            padding: 13px 26px;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+            transition: all 0.2s ease;
+        }
+
+        .btn-translate:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 16px rgba(79, 70, 229, 0.45);
+        }
+
+        .btn-translate:disabled {
+            background: #cbd5e1;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .btn-download {
+            background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+            color: white;
+            border: none;
+            border-radius: var(--radius-md);
+            padding: 13px 26px;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+            transition: all 0.2s ease;
+        }
+
+        .btn-download:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 16px rgba(16, 185, 129, 0.45);
+        }
+
+        .btn-download:disabled {
+            background: #cbd5e1;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .btn-sub {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            color: var(--text-mid);
+            border-radius: var(--radius-sm);
+            padding: 6px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .btn-sub:hover {
+            background: #e2e8f0;
+            color: var(--text-dark);
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+
+        .status-pill.ready {
+            background: var(--success-light);
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+        }
+
+        .status-pill.none {
+            background: #f1f5f9;
+            color: var(--text-mid);
+        }
+
+        /* ── Realtime Progress Panel ── */
+        .progress-card {
+            display: none;
+            background: var(--card-bg);
+            border-radius: var(--radius-lg);
+            padding: 26px 30px;
+            border: 1px solid var(--border);
+            flex-direction: column;
+            gap: 18px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.06);
+        }
+
+        .progress-top-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .progress-file-title {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--text-dark);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .progress-badge {
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            background: var(--primary-light);
+            color: var(--primary);
+        }
+
+        .progress-badge.done {
+            background: var(--success-light);
+            color: #065f46;
+        }
+
+        .progress-badge.error {
+            background: var(--danger-light);
+            color: var(--danger);
+        }
+
+        .progress-bar-outer {
+            width: 100%;
+            height: 14px;
+            background: #e2e8f0;
+            border-radius: 999px;
+            overflow: hidden;
+        }
+
+        .progress-bar-inner {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #4f46e5 0%, #10b981 100%);
+            transition: width 0.25s ease;
+        }
+
+        .progress-metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
+        }
+
+        .metric-box {
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 14px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .metric-label {
+            font-size: 12px;
+            color: var(--text-mid);
+            font-weight: 600;
+        }
+
+        .metric-val {
+            font-size: 18px;
+            font-weight: 800;
+            color: var(--text-dark);
+        }
+
+        .metric-val.highlight {
+            color: var(--primary);
+        }
+
+        .summary-banner {
+            background: #f8fafc;
+            border-left: 4px solid var(--primary);
+            padding: 12px 16px;
+            border-radius: var(--radius-sm);
+            font-size: 13px;
+            line-height: 1.6;
+            color: var(--text-dark);
+            font-weight: 600;
+        }
+
+        .console-log-box {
+            background: #0f172a;
+            color: #e2e8f0;
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            font-family: Consolas, Monaco, monospace;
+            font-size: 12px;
+            max-height: 150px;
+            overflow-y: auto;
+            line-height: 1.5;
+        }
+
+        /* ── Preview Table Card ── */
+        .preview-card {
+            display: none;
+            background: var(--card-bg);
+            border-radius: var(--radius-lg);
+            padding: 24px 30px;
+            border: 1px solid var(--border);
+            flex-direction: column;
+            gap: 16px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.04);
+        }
+
+        .preview-table-wrapper {
+            max-height: 420px;
+            overflow-y: auto;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+        }
+
+        .preview-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            text-align: left;
+        }
+
+        .preview-table th {
+            background: #f8fafc;
+            color: var(--text-mid);
+            font-weight: 700;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+        }
+
+        .preview-table td {
+            padding: 10px 14px;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: top;
+        }
+
+        .d-col-text {
+            font-weight: 700;
+            color: #1e293b;
+        }
+
+        .e-col-text {
+            color: #3730a3;
+            background: #f5f7ff;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <div class="main-wrapper">
+        <!-- 1. 상단 헤더 -->
+        <div class="header-card">
+            <div class="header-title-box">
+                <div class="header-icon">
+                    <i data-lucide="languages"></i>
+                </div>
+                <div>
+                    <h1>세트모델 설명 해석·번역 전처리 Tool</h1>
+                    <p>EFFECTIVITY_DATE 미입력 행 삭제 · A~D열 정리 및 중복 제거 · E열(간략 설명) · F열(상세 설명) 자동 생성</p>
+                </div>
+            </div>
+            <div class="engine-badge">
+                <i data-lucide="zap" style="width:15px;height:15px;"></i>
+                번역 캐시(Cache) · 원본 보존 엔진 가동 중
+            </div>
+        </div>
+
+        <!-- 2. 파일 목록 및 실행 제어 카드 -->
+        <div class="multi-files-card">
+            <div class="files-card-header">
+                <div class="files-header-title">
+                    <i data-lucide="folder-open" style="color:var(--primary);width:20px;height:20px;"></i>
+                    <span>파일 목록</span>
+                    <span class="folder-tag" id="folderNameTag">01_셋트모델</span>
+                    <span style="font-size:13px;color:var(--text-mid);font-weight:500;" id="selectedCountText">(0개 선택됨)</span>
+                </div>
+                <div class="files-header-actions">
+                    <button type="button" class="btn-sub" onclick="toggleSelectAll(true)">
+                        <i data-lucide="check-square" style="width:14px;height:14px;"></i> 전체 선택
+                    </button>
+                    <button type="button" class="btn-sub" onclick="toggleSelectAll(false)">
+                        <i data-lucide="square" style="width:14px;height:14px;"></i> 선택 해제
+                    </button>
+                    <button type="button" class="btn-sub" onclick="loadFileList()">
+                        <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> 새로고침
+                    </button>
+                </div>
+            </div>
+
+            <!-- 파일 선택 테이블 -->
+            <div class="file-table-wrapper">
+                <table class="file-select-table">
+                    <thead>
+                        <tr>
+                            <th style="width:50px;text-align:center;">선택</th>
+                            <th>파일명 (.xlsx / .xls)</th>
+                            <th style="width:120px;">파일 크기</th>
+                            <th style="width:160px;">수정 일시</th>
+                            <th style="width:240px;">번역 결과 파일 (저장 대상)</th>
+                            <th style="width:130px;text-align:center;">완료 여부</th>
+                        </tr>
+                    </thead>
+                    <tbody id="fileTableBody">
+                        <tr>
+                            <td colspan="6" style="text-align:center;padding:30px;color:var(--text-mid);">
+                                01_셋트모델 폴더를 스캔하는 중입니다...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 옵션 및 [번역 시작] / [번역 결과 다운로드] 버튼 -->
+            <div class="action-bar-box">
+                <label class="overwrite-option-label" title="새 A~F열 전처리 파일(*_번역완료.xlsx)을 생성합니다.">
+                    <input type="checkbox" id="overwriteCheckbox">
+                    <span>전체 행 강제 재번역 (A~F열 새 파일 생성)</span>
+                </label>
+
+                <div class="main-buttons-group">
+                    <button type="button" class="btn-translate" id="btnStartTranslate" onclick="startTranslation()">
+                        <i data-lucide="play" style="width:18px;height:18px;"></i>
+                        <span>번역 시작</span>
+                    </button>
+                    <button type="button" class="btn-download" id="btnDownloadResult" onclick="downloadSelectedResults()" disabled>
+                        <i data-lucide="download" style="width:18px;height:18px;"></i>
+                        <span>번역 결과 다운로드</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 실시간 번역 진행 상태 패널 -->
+        <div class="progress-card" id="progressCard">
+            <div class="progress-top-row">
+                <div class="progress-file-title">
+                    <i data-lucide="loader" id="progressIcon" style="color:var(--primary);width:20px;height:20px;"></i>
+                    <span id="currentFileLabel">처리 중: -</span>
+                </div>
+                <span class="progress-badge" id="completionStatusBadge">진행 중</span>
+            </div>
+
+            <div class="progress-bar-outer">
+                <div class="progress-bar-inner" id="progressBarInner"></div>
+            </div>
+
+            <div class="summary-banner" id="summaryBannerText">
+                처리 중: - &nbsp;|&nbsp; 진행률: 0% &nbsp;|&nbsp; 처리 완료: 0 / 0건
+            </div>
+
+            <div class="progress-metrics-grid">
+                <div class="metric-box">
+                    <span class="metric-label">전체 대상 건수</span>
+                    <span class="metric-val" id="metricTotalCount">0건</span>
+                </div>
+                <div class="metric-box">
+                    <span class="metric-label">처리 완료 건수</span>
+                    <span class="metric-val highlight" id="metricDoneCount">0건</span>
+                </div>
+                <div class="metric-box">
+                    <span class="metric-label">남은 건수</span>
+                    <span class="metric-val" id="metricRemainingCount">0건</span>
+                </div>
+                <div class="metric-box">
+                    <span class="metric-label">진행률</span>
+                    <span class="metric-val highlight" id="metricProgressPct">0%</span>
+                </div>
+                <div class="metric-box">
+                    <span class="metric-label">현재 처리 중인 파일명</span>
+                    <span class="metric-val" id="metricCurrentFile" style="font-size:14px;word-break:break-all;">-</span>
+                </div>
+                <div class="metric-box">
+                    <span class="metric-label">완료 여부</span>
+                    <span class="metric-val" id="metricCompletionState">대기</span>
+                </div>
+            </div>
+
+            <div class="console-log-box" id="consoleLogBox"></div>
+        </div>
+
+        <!-- 4. 번역 결과 미리보기 카드 -->
+        <div class="preview-card" id="previewCard">
+            <div class="files-card-header">
+                <div class="files-header-title">
+                    <i data-lucide="table" style="color:var(--primary);width:20px;height:20px;"></i>
+                    <span>전처리·번역 결과 미리보기 (A~F열 상위 샘플)</span>
+                </div>
+            </div>
+            <div class="preview-table-wrapper">
+                <table class="preview-table">
+                    <thead>
+                        <tr>
+                            <th style="width:65px;">행 번호</th>
+                            <th style="width:150px;">A열 (생산 모델 코드)</th>
+                            <th style="width:165px;">C열 (CHILD_PROD_MODEL_CD)</th>
+                            <th style="width:210px;">D열 (CHILD_PART_NO_DESC)</th>
+                            <th style="width:240px;">E열 (간략 설명)</th>
+                            <th>F열 (상세 설명)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="previewTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let scannedFiles = [];
+        let selectedFilenames = new Set();
+        let lastCompletedOutputs = [];
+        let activeEventSource = null;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            lucide.createIcons();
+            loadFileList();
+        });
+
+        async function loadFileList() {
+            const tbody = document.getElementById("fileTableBody");
+            try {
+                const res = await fetch("/api/files");
+                const data = await res.json();
+                if (!data.success) {
+                    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger);padding:24px;">${data.message || '파일 스캔 실패'}</td></tr>`;
+                    return;
+                }
+
+                scannedFiles = data.files || [];
+                if (data.folder_name) {
+                    document.getElementById("folderNameTag").textContent = data.folder_name;
+                }
+
+                // 기존 선택 상태 유지 (처음 로드 시 세트모델_완.xlsx가 있으면 기본 선택하지 않고 사용자가 선택 가능하도록 하거나, 이미 완료된 파일이 있으면 다운로드 버튼 상태 갱신)
+                const validNames = new Set(scannedFiles.map(f => f.filename));
+                selectedFilenames.forEach(fn => {
+                    if (!validNames.has(fn)) selectedFilenames.delete(fn);
+                });
+
+                renderFileTable();
+                updateSelectionUI();
+            } catch (err) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger);padding:24px;">서버와 통신할 수 없습니다: ${err.message}</td></tr>`;
+            }
+        }
+
+        function renderFileTable() {
+            const tbody = document.getElementById("fileTableBody");
+            if (scannedFiles.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:30px;color:var(--text-mid);">01_셋트모델 폴더에 표시할 Excel(.xlsx, .xls) 파일이 없습니다.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = scannedFiles.map((file, idx) => {
+                const isChecked = selectedFilenames.has(file.filename);
+                const statusBadge = file.has_translated
+                    ? `<span class="status-pill ready">✓ 번역완료 보유</span>`
+                    : `<span class="status-pill none">미번역</span>`;
+
+                return `
+                    <tr class="${isChecked ? 'file-row-selected' : ''}" onclick="toggleFileRow('${file.filename.replace(/'/g, "\\'")}', event)">
+                        <td style="text-align:center;">
+                            <input type="checkbox"
+                                style="width:16px;height:16px;accent-color:var(--primary);cursor:pointer;"
+                                ${isChecked ? 'checked' : ''}
+                                onchange="onCheckboxChange('${file.filename.replace(/'/g, "\\'")}', this.checked)"
+                                onclick="event.stopPropagation()">
+                        </td>
+                        <td style="font-weight:700;">${escapeHtml(file.filename)}</td>
+                        <td>${escapeHtml(file.size_str)}</td>
+                        <td style="color:var(--text-mid);">${escapeHtml(file.modified_at)}</td>
+                        <td style="color:var(--primary);font-weight:600;">${escapeHtml(file.out_filename)}</td>
+                        <td style="text-align:center;">${statusBadge}</td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function toggleFileRow(filename, event) {
+            if (selectedFilenames.has(filename)) {
+                selectedFilenames.delete(filename);
+            } else {
+                selectedFilenames.add(filename);
+            }
+            renderFileTable();
+            updateSelectionUI();
+        }
+
+        function onCheckboxChange(filename, checked) {
+            if (checked) {
+                selectedFilenames.add(filename);
+            } else {
+                selectedFilenames.delete(filename);
+            }
+            renderFileTable();
+            updateSelectionUI();
+        }
+
+        function toggleSelectAll(selectAll) {
+            if (selectAll) {
+                scannedFiles.forEach(f => selectedFilenames.add(f.filename));
+            } else {
+                selectedFilenames.clear();
+            }
+            renderFileTable();
+            updateSelectionUI();
+        }
+
+        function updateSelectionUI() {
+            const count = selectedFilenames.size;
+            document.getElementById("selectedCountText").textContent = `(${count}개 선택됨)`;
+
+            // 선택된 파일 중 이미 번역완료 파일이 있거나 최근 작업 완료 파일이 있으면 다운로드 버튼 활성화
+            const selectedArr = Array.from(selectedFilenames);
+            const hasReadySelected = selectedArr.some(fn => {
+                const found = scannedFiles.find(f => f.filename === fn);
+                return found && found.has_translated;
+            });
+
+            const btnDl = document.getElementById("btnDownloadResult");
+            if (hasReadySelected || lastCompletedOutputs.length > 0) {
+                btnDl.disabled = false;
+            } else {
+                btnDl.disabled = true;
+            }
+        }
+
+        async function startTranslation() {
+            const filenames = Array.from(selectedFilenames);
+            if (filenames.length === 0) {
+                alert("목록에서 번역할 Excel 파일을 먼저 선택해주세요.");
+                return;
+            }
+
+            const overwrite = document.getElementById("overwriteCheckbox").checked;
+            const btnStart = document.getElementById("btnStartTranslate");
+            const btnDl = document.getElementById("btnDownloadResult");
+
+            btnStart.disabled = true;
+            btnDl.disabled = true;
+
+            const progressCard = document.getElementById("progressCard");
+            progressCard.style.display = "flex";
+
+            try {
+                const res = await fetch("/api/translate/start", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        filenames: filenames,
+                        overwrite_existing: overwrite
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.detail || data.message || "번역 작업 시작 실패");
+                }
+
+                subscribeJobStream(data.job_id);
+            } catch (err) {
+                alert("오류: " + err.message);
+                btnStart.disabled = false;
+                updateSelectionUI();
+            }
+        }
+
+        function subscribeJobStream(jobId) {
+            if (activeEventSource) {
+                activeEventSource.close();
+            }
+
+            activeEventSource = new EventSource(`/api/translate/${jobId}/stream`);
+            activeEventSource.onmessage = (event) => {
+                const state = JSON.parse(event.data);
+                renderJobProgress(state);
+
+                if (state.is_finished) {
+                    activeEventSource.close();
+                    activeEventSource = null;
+                    document.getElementById("btnStartTranslate").disabled = false;
+
+                    if (!state.has_error) {
+                        lastCompletedOutputs = (state.output_files || []).map(o => o.out_filename);
+                        document.getElementById("btnDownloadResult").disabled = false;
+                        loadFileList();
+                    }
+                }
+            };
+
+            activeEventSource.onerror = () => {
+                if (activeEventSource) {
+                    activeEventSource.close();
+                    activeEventSource = null;
+                }
+                pollJobStatus(jobId);
+            };
+        }
+
+        async function pollJobStatus(jobId) {
+            try {
+                const res = await fetch(`/api/translate/${jobId}/status`);
+                const json = await res.json();
+                if (json.success && json.data) {
+                    renderJobProgress(json.data);
+                    if (!json.data.is_finished) {
+                        setTimeout(() => pollJobStatus(jobId), 400);
+                    } else {
+                        document.getElementById("btnStartTranslate").disabled = false;
+                        if (!json.data.has_error) {
+                            lastCompletedOutputs = (json.data.output_files || []).map(o => o.out_filename);
+                            document.getElementById("btnDownloadResult").disabled = false;
+                            loadFileList();
+                        }
+                    }
+                }
+            } catch (e) {
+                document.getElementById("btnStartTranslate").disabled = false;
+            }
+        }
+
+        function renderJobProgress(state) {
+            const total = state.total_count || 0;
+            const done = state.done_count || 0;
+            const rem = state.remaining_count || 0;
+            const pct = state.progress_percent || 0;
+            const curFile = state.current_file || "-";
+
+            document.getElementById("currentFileLabel").textContent = state.is_finished
+                ? (state.has_error ? `오류 발생: ${curFile}` : `처리 완료: ${curFile}`)
+                : `처리 중: ${curFile}`;
+
+            document.getElementById("progressBarInner").style.width = `${pct}%`;
+
+            document.getElementById("summaryBannerText").innerHTML =
+                `처리 중: <strong>${escapeHtml(curFile)}</strong> &nbsp;|&nbsp; ` +
+                `진행률: <strong>${pct}%</strong> &nbsp;|&nbsp; ` +
+                `처리 완료: <strong>${done.toLocaleString()} / ${total.toLocaleString()}건</strong> ` +
+                `(남은 건수: ${rem.toLocaleString()}건)`;
+
+            document.getElementById("metricTotalCount").textContent = `${total.toLocaleString()}건`;
+            document.getElementById("metricDoneCount").textContent = `${done.toLocaleString()} / ${total.toLocaleString()}건`;
+            document.getElementById("metricRemainingCount").textContent = `${rem.toLocaleString()}건`;
+            document.getElementById("metricProgressPct").textContent = `${pct}%`;
+            document.getElementById("metricCurrentFile").textContent = curFile;
+
+            const badge = document.getElementById("completionStatusBadge");
+            const compMetric = document.getElementById("metricCompletionState");
+            if (state.has_error) {
+                badge.className = "progress-badge error";
+                badge.textContent = "오류 중단";
+                compMetric.textContent = "오류 발생";
+                compMetric.style.color = "var(--danger)";
+            } else if (state.is_finished) {
+                badge.className = "progress-badge done";
+                badge.textContent = "완료됨 (100%)";
+                compMetric.textContent = `완료 (${state.duration_sec}초)`;
+                compMetric.style.color = "var(--success)";
+            } else {
+                badge.className = "progress-badge";
+                badge.textContent = `번역 진행 중 (${pct}%)`;
+                compMetric.textContent = "진행 중";
+                compMetric.style.color = "var(--primary)";
+            }
+
+            // 콘솔 로그 렌더링
+            const logBox = document.getElementById("consoleLogBox");
+            if (state.logs && state.logs.length > 0) {
+                logBox.innerHTML = state.logs.map(l => `<div>${escapeHtml(l)}</div>`).join("");
+                logBox.scrollTop = logBox.scrollHeight;
+            }
+
+            // 미리보기 렌더링
+            if (state.preview_rows && state.preview_rows.length > 0) {
+                const previewCard = document.getElementById("previewCard");
+                const previewBody = document.getElementById("previewTableBody");
+                previewCard.style.display = "flex";
+                previewBody.innerHTML = state.preview_rows.map(r => `
+                    <tr>
+                        <td style="color:var(--text-mid);">${escapeHtml(r.row_no)}</td>
+                        <td>${escapeHtml(r.model_cd)}</td>
+                        <td>${escapeHtml(r.child_model_cd)}</td>
+                        <td class="d-col-text">${escapeHtml(r.d_orig)}</td>
+                        <td class="e-col-text">${escapeHtml(r.e_brief || r.e_trans || '')}</td>
+                        <td class="e-col-text" style="color:var(--text-mid);font-weight:400;">${escapeHtml(r.f_detail || '')}</td>
+                    </tr>
+                `).join("");
+            }
+        }
+
+        function downloadSelectedResults() {
+            // 선택된 파일 중 번역 완료 파일이 있으면 우선 다운로드, 없으면 최근 완료된 파일 다운로드
+            let targets = [];
+            const selectedArr = Array.from(selectedFilenames);
+            if (selectedArr.length > 0) {
+                targets = selectedArr;
+            } else if (lastCompletedOutputs.length > 0) {
+                targets = lastCompletedOutputs;
+            }
+
+            if (targets.length === 0) {
+                alert("다운로드할 번역 결과 파일을 선택하거나 먼저 [번역 시작]을 실행해주세요.");
+                return;
+            }
+
+            const queryParam = encodeURIComponent(targets.join(","));
+            window.location.href = `/api/download?filenames=${queryParam}`;
+        }
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return "";
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>

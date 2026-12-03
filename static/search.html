@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>세트모델 생산모델 검색기</title>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        :root {
+            --accent: #a50034;
+            --accent-hover: #850029;
+            --accent-light: #fdf2f5;
+            --accent-border: #f3c6d3;
+            --bg-page: #f7f8fa;
+            --card-bg: #ffffff;
+            --text-dark: #111827;
+            --text-mid: #64748b;
+            --text-light: #94a3b8;
+            --border: #e5e7eb;
+            --shadow-soft: 0 8px 24px rgba(15, 23, 42, 0.06);
+            --radius-lg: 18px;
+            --radius-md: 12px;
+            --radius-sm: 8px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-page);
+            color: var(--text-dark);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .page-container {
+            flex: 1;
+            width: 100%;
+            max-width: 1240px;
+            margin: 0 auto;
+            padding: 48px 20px 40px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* ── 상단 중앙 헤더 ── */
+        .hero-header {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            margin-bottom: 32px;
+        }
+
+        .hero-icon-circle {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            background: var(--card-bg);
+            box-shadow: var(--shadow-soft);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--accent);
+            margin-bottom: 20px;
+            border: 1px solid #f1f5f9;
+        }
+
+        .hero-title {
+            font-size: 30px;
+            font-weight: 800;
+            color: var(--text-dark);
+            letter-spacing: -0.6px;
+            margin-bottom: 10px;
+        }
+
+        .hero-subtitle {
+            font-size: 14px;
+            color: var(--text-mid);
+            line-height: 1.6;
+        }
+
+        .hero-notice {
+            margin-top: 4px;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        /* ── 검색 입력 박스 ── */
+        .search-box-section {
+            width: 100%;
+            max-width: 720px;
+            position: relative;
+            margin-bottom: 32px;
+        }
+
+        .search-bar-pill {
+            background: var(--card-bg);
+            border-radius: 16px;
+            box-shadow: var(--shadow-soft);
+            border: 1.5px solid #eef0f4;
+            padding: 8px 8px 8px 18px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .search-bar-pill:focus-within {
+            border-color: var(--accent);
+            box-shadow: 0 10px 28px rgba(165, 0, 52, 0.1);
+        }
+
+        .search-icon {
+            color: var(--text-light);
+            flex-shrink: 0;
+        }
+
+        .search-input {
+            flex: 1;
+            border: none;
+            outline: none;
+            font-size: 15px;
+            color: var(--text-dark);
+            background: transparent;
+            padding: 10px 4px;
+        }
+
+        .search-input::placeholder {
+            color: var(--text-light);
+        }
+
+        .btn-search {
+            background: var(--accent);
+            color: #ffffff;
+            border: none;
+            border-radius: 11px;
+            padding: 11px 24px;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.18s, transform 0.15s;
+            white-space: nowrap;
+        }
+
+        .btn-search:hover {
+            background: var(--accent-hover);
+        }
+
+        .btn-search:active {
+            transform: scale(0.98);
+        }
+
+        /* ── 자동완성 드롭다운 ── */
+        .autocomplete-dropdown {
+            display: none;
+            position: absolute;
+            top: calc(100% + 8px);
+            left: 0;
+            right: 0;
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            box-shadow: 0 14px 32px rgba(15, 23, 42, 0.12);
+            max-height: 300px;
+            overflow-y: auto;
+            z-index: 100;
+        }
+
+        .autocomplete-item {
+            padding: 12px 18px;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #f3f4f6;
+            font-size: 14px;
+            transition: background 0.12s;
+        }
+
+        .autocomplete-item:last-child {
+            border-bottom: none;
+        }
+
+        .autocomplete-item:hover {
+            background: var(--accent-light);
+        }
+
+        .autocomplete-c {
+            font-weight: 700;
+            color: var(--text-dark);
+        }
+
+        .autocomplete-a-hint {
+            font-size: 12px;
+            color: var(--accent);
+            font-weight: 600;
+        }
+
+        /* ── 초기 안내 상태 ── */
+        .empty-guide-box {
+            margin-top: 24px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            color: var(--text-mid);
+            gap: 12px;
+        }
+
+        .empty-guide-icon {
+            color: var(--text-light);
+            opacity: 0.75;
+        }
+
+        .empty-guide-text {
+            font-size: 13.5px;
+            line-height: 1.6;
+        }
+
+        /* ── 검색 결과 카드 ── */
+        .result-card {
+            display: none;
+            width: 100%;
+            background: var(--card-bg);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-soft);
+            border: 1px solid var(--border);
+            padding: 24px 28px;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .result-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .result-title-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .a-code-pill {
+            background: var(--accent-light);
+            color: var(--accent);
+            border: 1px solid var(--accent-border);
+            padding: 4px 12px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 800;
+        }
+
+        .result-count-text {
+            font-size: 13px;
+            color: var(--text-mid);
+            font-weight: 600;
+        }
+
+        .table-wrapper {
+            width: 100%;
+            max-height: 520px;
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+        }
+
+        .result-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13.5px;
+            text-align: left;
+        }
+
+        .result-table th {
+            background: #f8f9fb;
+            color: var(--text-mid);
+            font-weight: 700;
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            white-space: nowrap;
+        }
+
+        .result-table td {
+            padding: 12px 14px;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: top;
+            color: var(--text-dark);
+            line-height: 1.5;
+        }
+
+        .result-table tr:hover td {
+            background: #fafafa;
+        }
+
+        .matched-row td {
+            background: var(--accent-light) !important;
+        }
+
+        .merged-cell {
+            background: #ffffff !important;
+            vertical-align: middle !important;
+            border-right: 1px solid #f1f5f9;
+        }
+
+        .group-start td {
+            border-top: 1.5px solid #e2e8f0;
+        }
+
+        .no-cell {
+            text-align: center;
+            font-weight: 800;
+            color: var(--accent);
+            background: #fafafa !important;
+            vertical-align: middle !important;
+            border-right: 1px solid #f1f5f9;
+        }
+
+        .matched-badge {
+            display: inline-block;
+            margin-left: 6px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            vertical-align: middle;
+        }
+
+        .col-d {
+            font-weight: 600;
+            color: #1e293b;
+        }
+
+        .col-e {
+            color: #334155;
+        }
+
+        .no-result-cell {
+            text-align: center;
+            padding: 42px 20px !important;
+            color: var(--text-mid);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        /* ── 푸터 ── */
+        .page-footer {
+            border-top: 1px solid var(--border);
+            padding: 18px 20px;
+            text-align: center;
+            font-size: 12px;
+            color: var(--text-light);
+            background: #f7f8fa;
+        }
+    </style>
+</head>
+<body>
+    <div class="page-container">
+        <!-- 상단 헤더 -->
+        <div class="hero-header">
+            <div class="hero-icon-circle">
+                <i data-lucide="search-check" style="width:32px;height:32px;"></i>
+            </div>
+            <h1 class="hero-title">세트모델 생산모델 검색기</h1>
+            <p class="hero-subtitle">하위 생산 모델 코드(C열)를 검색하면 연결된 생산 모델 코드(A열)의 전체 구성 정보(A~E열)를 조회합니다.</p>
+            <p class="hero-notice">기준 데이터: 세트모델_완_번역완료.xlsx (최초 검색 시 인덱스 로딩에 1~5초 정도 소요될 수 있습니다)</p>
+        </div>
+
+        <!-- 검색 입력창 -->
+        <div class="search-box-section">
+            <div class="search-bar-pill">
+                <i data-lucide="search" class="search-icon" style="width:18px;height:18px;"></i>
+                <input
+                    type="text"
+                    id="searchInput"
+                    class="search-input"
+                    placeholder="하위 생산 모델 코드 입력 (예: DFC612FWE.ABWPLTK)"
+                    autocomplete="off"
+                >
+                <button type="button" class="btn-search" onclick="executeSearch()">검색</button>
+            </div>
+            <div class="autocomplete-dropdown" id="autocompleteDropdown"></div>
+        </div>
+
+        <!-- 초기 안내 영역 -->
+        <div class="empty-guide-box" id="emptyGuideBox">
+            <i data-lucide="file-search" class="empty-guide-icon" style="width:42px;height:42px;"></i>
+            <div class="empty-guide-text">
+                검색창에 하위 생산 모델 코드의 일부만 입력해도 자동완성 목록이 표시됩니다.<br>
+                자동완성 항목을 선택하거나 <strong>[검색]</strong>을 누르면 동일 생산 모델 코드의 전체 구성을 한눈에 확인할 수 있습니다.
+            </div>
+        </div>
+
+        <!-- 검색 결과 표 카드 -->
+        <div class="result-card" id="resultCard">
+            <div class="result-header" id="resultHeader"></div>
+            <div class="table-wrapper">
+                <table class="result-table">
+                    <thead>
+                        <tr>
+                            <th style="width:56px;text-align:center;">No.</th>
+                            <th style="width:150px;">생산 모델 코드</th>
+                            <th style="width:105px;">B열 정보</th>
+                            <th style="width:220px;">하위 생산 모델 코드</th>
+                            <th style="width:240px;">설명</th>
+                            <th>번역/해석</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <footer class="page-footer">
+        세트모델 생산모델 검색기 · 세트모델_완_번역완료.xlsx 기반 조회 전용
+    </footer>
+
+    <script>
+        let acTimer = null;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            lucide.createIcons();
+
+            const input = document.getElementById("searchInput");
+            const dropdown = document.getElementById("autocompleteDropdown");
+
+            input.addEventListener("input", () => {
+                const q = input.value.trim();
+                clearTimeout(acTimer);
+                if (!q) {
+                    dropdown.style.display = "none";
+                    dropdown.innerHTML = "";
+                    return;
+                }
+                acTimer = setTimeout(() => fetchAutocomplete(q), 150);
+            });
+
+            input.addEventListener("keydown", (e) => {
+                if (e.key === "Enter") {
+                    e.preventDefault();
+                    dropdown.style.display = "none";
+                    executeSearch();
+                }
+            });
+
+            document.addEventListener("click", (e) => {
+                if (!e.target.closest(".search-box-section")) {
+                    dropdown.style.display = "none";
+                }
+            });
+        });
+
+        async function fetchAutocomplete(query) {
+            const dropdown = document.getElementById("autocompleteDropdown");
+            try {
+                const res = await fetch(`/api/search/autocomplete?q=${encodeURIComponent(query)}`);
+                const data = await res.json();
+                if (!data.success || !data.suggestions || data.suggestions.length === 0) {
+                    dropdown.style.display = "none";
+                    dropdown.innerHTML = "";
+                    return;
+                }
+
+                dropdown.innerHTML = data.suggestions.map(item => {
+                    const aHint = item.a_codes && item.a_codes.length > 0
+                        ? `생산모델: ${item.a_codes.join(", ")}${item.a_count > 3 ? ` 외 ${item.a_count - 3}건` : ""}`
+                        : "";
+                    return `
+                        <div class="autocomplete-item" onclick="selectSuggestion('${item.c_code.replace(/'/g, "\\'")}')">
+                            <span class="autocomplete-c">${escapeHtml(item.c_code)}</span>
+                            <span class="autocomplete-a-hint">${escapeHtml(aHint)}</span>
+                        </div>
+                    `;
+                }).join("");
+                dropdown.style.display = "block";
+            } catch (err) {
+                dropdown.style.display = "none";
+            }
+        }
+
+        function selectSuggestion(cCode) {
+            const input = document.getElementById("searchInput");
+            const dropdown = document.getElementById("autocompleteDropdown");
+            input.value = cCode;
+            dropdown.style.display = "none";
+            executeSearch();
+        }
+
+        async function executeSearch() {
+            const input = document.getElementById("searchInput");
+            const q = input.value.trim();
+            if (!q) {
+                alert("검색할 하위 생산 모델 코드를 입력해주세요.");
+                return;
+            }
+
+            const guideBox = document.getElementById("emptyGuideBox");
+            const resultCard = document.getElementById("resultCard");
+            const resultHeader = document.getElementById("resultHeader");
+            const tbody = document.getElementById("resultTableBody");
+
+            guideBox.style.display = "none";
+            resultCard.style.display = "flex";
+            resultHeader.innerHTML = `<span class="result-count-text">조회 중입니다...</span>`;
+            tbody.innerHTML = "";
+
+            try {
+                const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+
+                if (!data.success) {
+                    resultHeader.innerHTML = `<span style="color:var(--accent);font-weight:700;">${escapeHtml(data.message || "검색 중 오류가 발생했습니다.")}</span>`;
+                    return;
+                }
+
+                const rows = data.rows || [];
+                const aCodes = data.matched_a_codes || [];
+
+                if (rows.length === 0) {
+                    resultHeader.innerHTML = `<span class="result-count-text">검색어: <strong>${escapeHtml(q)}</strong></span>`;
+                    tbody.innerHTML = `<tr><td colspan="6" class="no-result-cell">검색 결과가 없습니다.</td></tr>`;
+                    return;
+                }
+
+                resultHeader.innerHTML = `
+                    <div class="result-title-group">
+                        <span class="result-count-text">검색어: <strong>${escapeHtml(q)}</strong></span>
+                        <span class="a-code-pill">생산 모델 ${aCodes.length.toLocaleString()}개</span>
+                    </div>
+                    <span class="result-count-text">총 <strong>${rows.length.toLocaleString()}건</strong> 조회됨</span>
+                `;
+
+                // A열 기준으로 그룹화하여 No. 및 생산 모델 코드, 연속된 B열 정보 병합(rowspan)
+                const groups = [];
+                rows.forEach(r => {
+                    if (groups.length === 0 || groups[groups.length - 1].a !== r.a) {
+                        groups.push({ a: r.a, items: [r] });
+                    } else {
+                        groups[groups.length - 1].items.push(r);
+                    }
+                });
+
+                const htmlRows = [];
+                groups.forEach((grp, gIdx) => {
+                    const items = grp.items;
+                    const groupSize = items.length;
+                    const groupNo = gIdx + 1;
+
+                    const bSpans = new Array(groupSize).fill(0);
+                    let idx = 0;
+                    while (idx < groupSize) {
+                        const curB = items[idx].b;
+                        let span = 1;
+                        while (idx + span < groupSize && items[idx + span].b === curB) {
+                            span++;
+                        }
+                        bSpans[idx] = span;
+                        idx += span;
+                    }
+
+                    items.forEach((r, j) => {
+                        const classes = [];
+                        if (r.is_matched) classes.push("matched-row");
+                        if (j === 0 && gIdx > 0) classes.push("group-start");
+                        const rowClassAttr = classes.length > 0 ? ` class="${classes.join(" ")}"` : "";
+                        const badge = r.is_matched ? `<span class="matched-badge">← 검색 모델</span>` : "";
+
+                        let cells = "";
+                        if (j === 0) {
+                            cells += `<td class="no-cell" rowspan="${groupSize}">${groupNo}</td>`;
+                            cells += `<td class="merged-cell" style="font-weight:700;" rowspan="${groupSize}">${escapeHtml(r.a)}</td>`;
+                        }
+                        if (bSpans[j] > 0) {
+                            cells += `<td class="merged-cell" rowspan="${bSpans[j]}">${escapeHtml(r.b)}</td>`;
+                        }
+                        cells += `<td style="font-weight:700;">${escapeHtml(r.c)}${badge}</td>`;
+                        cells += `<td class="col-d">${escapeHtml(r.d)}</td>`;
+                        cells += `<td class="col-e">${escapeHtml(r.e)}</td>`;
+
+                        htmlRows.push(`<tr${rowClassAttr}>${cells}</tr>`);
+                    });
+                });
+
+                tbody.innerHTML = htmlRows.join("");
+            } catch (err) {
+                resultHeader.innerHTML = `<span style="color:var(--accent);font-weight:700;">검색 요청 실패: ${escapeHtml(err.message)}</span>`;
+            }
+        }
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return "";
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
