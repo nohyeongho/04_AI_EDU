@@ -382,8 +382,8 @@
                 <i data-lucide="search-check" style="width:32px;height:32px;"></i>
             </div>
             <h1 class="hero-title">세트모델 생산모델 검색기</h1>
-            <p class="hero-subtitle">하위 생산 모델 코드(C열)를 검색하면 연결된 생산 모델 코드(A열)의 전체 구성 정보(A~E열)를 조회합니다.</p>
-            <p class="hero-notice">기준 데이터: 세트모델_완_번역완료.xlsx (최초 검색 시 인덱스 로딩에 1~5초 정도 소요될 수 있습니다)</p>
+            <p class="hero-subtitle">마스터 모델 코드(B열) 또는 하위 생산 모델 코드(C열)를 검색하면 연결된 생산 모델 코드(A열)의 구성 정보(D~G열)를 조회합니다.</p>
+            <p class="hero-notice">기준 데이터: 폴더 내 최신 *_번역완료.xlsx 자동 선택 (최초 검색 시 인덱스 로딩에 1~5초 정도 소요될 수 있습니다)</p>
         </div>
 
         <!-- 검색 입력창 -->
@@ -394,7 +394,7 @@
                     type="text"
                     id="searchInput"
                     class="search-input"
-                    placeholder="하위 생산 모델 코드 입력 (예: DFC612FWE.ABWPLTK)"
+                    placeholder="마스터 또는 하위 생산 모델 코드 입력 (예: DFC612FWE.ABWPLTK)"
                     autocomplete="off"
                 >
                 <button type="button" class="btn-search" onclick="executeSearch()">검색</button>
@@ -406,8 +406,8 @@
         <div class="empty-guide-box" id="emptyGuideBox">
             <i data-lucide="file-search" class="empty-guide-icon" style="width:42px;height:42px;"></i>
             <div class="empty-guide-text">
-                검색창에 하위 생산 모델 코드의 일부만 입력해도 자동완성 목록이 표시됩니다.<br>
-                자동완성 항목을 선택하거나 <strong>[검색]</strong>을 누르면 동일 생산 모델 코드의 전체 구성을 한눈에 확인할 수 있습니다.
+                검색창에 마스터(B열) 또는 하위 생산 모델 코드(C열)의 일부만 입력해도 자동완성 목록이 표시됩니다.<br>
+                자동완성 항목을 선택하거나 <strong>[검색]</strong>을 누르면 연결된 A열 생산 모델의 전체 D~G열 구성을 한눈에 확인할 수 있습니다.
             </div>
         </div>
 
@@ -419,11 +419,11 @@
                     <thead>
                         <tr>
                             <th style="width:56px;text-align:center;">No.</th>
-                            <th style="width:150px;">생산 모델 코드</th>
-                            <th style="width:105px;">B열 정보</th>
-                            <th style="width:220px;">하위 생산 모델 코드</th>
-                            <th style="width:240px;">설명</th>
-                            <th>번역/해석</th>
+                            <th style="width:155px;">PROD_MODEL_CD</th>
+                            <th style="width:220px;">CHILD_PART_NO_DESC</th>
+                            <th style="width:130px;">CHILD_DIVISION_CD</th>
+                            <th style="width:240px;">간략 설명</th>
+                            <th>상세 설명</th>
                         </tr>
                     </thead>
                     <tbody id="resultTableBody"></tbody>
@@ -433,7 +433,7 @@
     </div>
 
     <footer class="page-footer">
-        세트모델 생산모델 검색기 · 세트모델_완_번역완료.xlsx 기반 조회 전용
+        세트모델 생산모델 검색기 · 최신 *_번역완료.xlsx 기반 조회 전용
     </footer>
 
     <script>
@@ -483,12 +483,16 @@
                 }
 
                 dropdown.innerHTML = data.suggestions.map(item => {
+                    const codeVal = item.code || item.c_code || "";
+                    const srcText = item.sources && item.sources.length > 0
+                        ? `[${item.sources.join("·")}] `
+                        : "";
                     const aHint = item.a_codes && item.a_codes.length > 0
                         ? `생산모델: ${item.a_codes.join(", ")}${item.a_count > 3 ? ` 외 ${item.a_count - 3}건` : ""}`
                         : "";
                     return `
-                        <div class="autocomplete-item" onclick="selectSuggestion('${item.c_code.replace(/'/g, "\\'")}')">
-                            <span class="autocomplete-c">${escapeHtml(item.c_code)}</span>
+                        <div class="autocomplete-item" onclick="selectSuggestion('${codeVal.replace(/'/g, "\\'")}')">
+                            <span class="autocomplete-c">${escapeHtml(srcText)}${escapeHtml(codeVal)}</span>
                             <span class="autocomplete-a-hint">${escapeHtml(aHint)}</span>
                         </div>
                     `;
@@ -543,15 +547,20 @@
                     return;
                 }
 
+                const fileBadge = data.target_file
+                    ? `<span class="a-code-pill" style="background:#f1f5f9;color:#475569;border-color:#cbd5e1;">${escapeHtml(data.target_file)}</span>`
+                    : "";
+
                 resultHeader.innerHTML = `
                     <div class="result-title-group">
                         <span class="result-count-text">검색어: <strong>${escapeHtml(q)}</strong></span>
                         <span class="a-code-pill">생산 모델 ${aCodes.length.toLocaleString()}개</span>
+                        ${fileBadge}
                     </div>
                     <span class="result-count-text">총 <strong>${rows.length.toLocaleString()}건</strong> 조회됨</span>
                 `;
 
-                // A열 기준으로 그룹화하여 No. 및 생산 모델 코드, 연속된 B열 정보 병합(rowspan)
+                // A열 기준으로 그룹화하여 No. 및 PROD_MODEL_CD(A열), 연속된 CHILD_DIVISION_CD(E열) 셀 병합(rowspan)
                 const groups = [];
                 rows.forEach(r => {
                     if (groups.length === 0 || groups[groups.length - 1].a !== r.a) {
@@ -567,15 +576,15 @@
                     const groupSize = items.length;
                     const groupNo = gIdx + 1;
 
-                    const bSpans = new Array(groupSize).fill(0);
+                    const divSpans = new Array(groupSize).fill(0);
                     let idx = 0;
                     while (idx < groupSize) {
-                        const curB = items[idx].b;
+                        const curDiv = items[idx].b;
                         let span = 1;
-                        while (idx + span < groupSize && items[idx + span].b === curB) {
+                        while (idx + span < groupSize && items[idx + span].b === curDiv) {
                             span++;
                         }
-                        bSpans[idx] = span;
+                        divSpans[idx] = span;
                         idx += span;
                     }
 
@@ -591,12 +600,12 @@
                             cells += `<td class="no-cell" rowspan="${groupSize}">${groupNo}</td>`;
                             cells += `<td class="merged-cell" style="font-weight:700;" rowspan="${groupSize}">${escapeHtml(r.a)}</td>`;
                         }
-                        if (bSpans[j] > 0) {
-                            cells += `<td class="merged-cell" rowspan="${bSpans[j]}">${escapeHtml(r.b)}</td>`;
+                        cells += `<td class="col-d">${escapeHtml(r.d)}${badge}</td>`;
+                        if (divSpans[j] > 0) {
+                            cells += `<td class="merged-cell" rowspan="${divSpans[j]}">${escapeHtml(r.b)}</td>`;
                         }
-                        cells += `<td style="font-weight:700;">${escapeHtml(r.c)}${badge}</td>`;
-                        cells += `<td class="col-d">${escapeHtml(r.d)}</td>`;
                         cells += `<td class="col-e">${escapeHtml(r.e)}</td>`;
+                        cells += `<td class="col-e" style="color:var(--text-mid);font-weight:400;">${escapeHtml(r.detail || "")}</td>`;
 
                         htmlRows.push(`<tr${rowClassAttr}>${cells}</tr>`);
                     });

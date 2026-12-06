@@ -226,13 +226,94 @@ SOURCE_COLUMN_ALIASES: Dict[str, List[str]] = {
 }
 
 OUTPUT_HEADERS = [
-    "생산 모델 코드",
-    "CHILD_DIVISION_CD",
+    "PROD_MODEL_CD",
+    "마스터_PROD_MODEL_CD",
     "CHILD_PROD_MODEL_CD",
     "CHILD_PART_NO_DESC",
+    "CHILD_DIVISION_CD",
     "간략 설명",
     "상세 설명",
 ]
+
+# [의도] 모델명마스터.xlsx(약 26MB)를 매번 다시 읽지 않도록 파일 수정 시각(mtime) 기반 메모리 캐시를 유지합니다.
+_MODEL_MASTER_LOCK = threading.Lock()
+_MODEL_MASTER_CACHE: Dict[str, Any] = {
+    "mtime": None,
+    "map": {},
+}
+MODEL_MASTER_FILENAME = "모델명마스터.xlsx"
+
+
+def _load_model_master_map(job: Optional[TranslationJob] = None) -> Dict[str, str]:
+    """
+    [의도]
+    경로 내 모델명마스터.xlsx에서 SALES_MODEL_CD와 첫 번째 PROD_MODEL_CD를 읽어
+    {대문자 SALES_MODEL_CD: PROD_MODEL_CD} 매핑 사전을 반환합니다.
+    동일한 SALES_MODEL_CD가 여러 행에 존재하면 첫 번째 값만 채택합니다.
+    """
+    master_path = os.path.join(BASE_DIR, MODEL_MASTER_FILENAME)
+    if not os.path.exists(master_path):
+        if job:
+            job.add_log(f"⚠️ [{MODEL_MASTER_FILENAME}] 파일을 찾을 수 없어 B열(마스터_PROD_MODEL_CD)은 빈칸으로 처리합니다.")
+        return {}
+
+    current_mtime = os.path.getmtime(master_path)
+    with _MODEL_MASTER_LOCK:
+        if _MODEL_MASTER_CACHE["mtime"] == current_mtime and _MODEL_MASTER_CACHE["map"]:
+            if job:
+                job.add_log(f"⚡ [{MODEL_MASTER_FILENAME}] 캐시된 매핑 데이터 사용 ({len(_MODEL_MASTER_CACHE['map']):,}건)")
+            return _MODEL_MASTER_CACHE["map"]
+
+        if job:
+            job.add_log(f"📖 [{MODEL_MASTER_FILENAME}] 모델명 마스터 매핑 테이블 로딩 중...")
+
+        master_map: Dict[str, str] = {}
+        wb = openpyxl.load_workbook(master_path, read_only=True, data_only=True)
+        try:
+            ws = wb.active
+            header_iter = ws.iter_rows(min_row=1, max_row=1, values_only=True)
+            header_row = next(header_iter, None)
+            if not header_row:
+                raise ValueError(f"[{MODEL_MASTER_FILENAME}] 1행 헤더가 비어 있습니다.")
+
+            normalized = [_normalize_header_name(v) for v in header_row]
+            idx_sales: Optional[int] = None
+            idx_prod: Optional[int] = None
+
+            # PROD_MODEL_CD가 여러 열에 중복 존재할 수 있으므로 첫 번째로 등장하는 열을 사용합니다.
+            for idx, col_name in enumerate(normalized):
+                if idx_prod is None and col_name == "PROD_MODEL_CD":
+                    idx_prod = idx
+                if idx_sales is None and col_name == "SALES_MODEL_CD":
+                    idx_sales = idx
+
+            if idx_sales is None or idx_prod is None:
+                raise ValueError(
+                    f"[{MODEL_MASTER_FILENAME}] 필수 컬럼(SALES_MODEL_CD, PROD_MODEL_CD)을 찾을 수 없습니다."
+                )
+
+            # 필요한 컬럼까지만 슬라이싱 읽기하여 대용량 엑셀 파싱 부하를 최소화합니다.
+            max_needed_col = max(idx_sales, idx_prod) + 1
+            for row in ws.iter_rows(min_row=2, min_col=1, max_col=max_needed_col, values_only=True):
+                sales_val = row[idx_sales] if idx_sales < len(row) else None
+                prod_val = row[idx_prod] if idx_prod < len(row) else None
+                if _is_empty_cell_value(sales_val) or _is_empty_cell_value(prod_val):
+                    continue
+
+                sales_key = str(sales_val).strip().upper()
+                prod_str = str(prod_val).strip()
+                if sales_key and sales_key not in master_map:
+                    master_map[sales_key] = prod_str
+        finally:
+            wb.close()
+
+        _MODEL_MASTER_CACHE["mtime"] = current_mtime
+        _MODEL_MASTER_CACHE["map"] = master_map
+
+        if job:
+            job.add_log(f"✅ [{MODEL_MASTER_FILENAME}] 매핑 테이블 로드 완료 ({len(master_map):,}개 모델)")
+
+        return master_map
 
 
 def _resolve_column_indices(header_row: List[Any]) -> Dict[str, Optional[int]]:
@@ -289,6 +370,90 @@ def _read_excel_rows_fast(file_path: str) -> List[tuple]:
         return sheets_data
 
 
+STANDALONE_SEARCH_HTML = os.path.join(BASE_DIR, "세트모델_검색기.html")
+
+
+def _build_standalone_search_html(
+    xlsx_path: str,
+    job: Optional[TranslationJob] = None,
+) -> Optional[str]:
+    """
+    [의도]
+    전처리·번역이 완료된 A~G열 Excel 파일을 읽어, 서버 없이 파일 하나만 더블 클릭해
+    열 수 있는 단독 HTML 검색기(세트모델_검색기.html)의 내장 RAW_DATA를 최신화합니다.
+    """
+    if not os.path.exists(STANDALONE_SEARCH_HTML):
+        if job:
+            job.add_log("⚠️ [세트모델_검색기.html] 템플릿 파일이 없어 단독 HTML 갱신을 건너뜁니다.")
+        return None
+
+    de_list: List[List[str]] = []
+    de_index_map: Dict[tuple, int] = {}
+    r_list: List[List[Any]] = []
+
+    wb = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)
+    try:
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(min_row=2, min_col=1, max_col=7, values_only=True):
+                a_val = "" if _is_empty_cell_value(row[0] if len(row) > 0 else None) else str(row[0]).strip()
+                b_val = "" if _is_empty_cell_value(row[1] if len(row) > 1 else None) else str(row[1]).strip()
+                c_val = "" if _is_empty_cell_value(row[2] if len(row) > 2 else None) else str(row[2]).strip()
+                d_val = "" if _is_empty_cell_value(row[3] if len(row) > 3 else None) else str(row[3]).strip()
+                e_val = "" if _is_empty_cell_value(row[4] if len(row) > 4 else None) else str(row[4]).strip()
+                f_val = "" if _is_empty_cell_value(row[5] if len(row) > 5 else None) else str(row[5]).strip()
+                g_val = "" if _is_empty_cell_value(row[6] if len(row) > 6 else None) else str(row[6]).strip()
+
+                if not (a_val or b_val or c_val or d_val or e_val or f_val or g_val):
+                    continue
+
+                de_key = (d_val, f_val, g_val)
+                de_idx = de_index_map.get(de_key)
+                if de_idx is None:
+                    de_idx = len(de_list)
+                    de_index_map[de_key] = de_idx
+                    de_list.append([d_val, f_val, g_val])
+
+                # 신형 단독 HTML 포맷: [A, B(마스터), C(하위), E(사업부), de_idx]
+                r_list.append([a_val, b_val, c_val, e_val, de_idx])
+    finally:
+        wb.close()
+
+    raw_json = json.dumps(
+        {"de": de_list, "r": r_list},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
+
+    with open(STANDALONE_SEARCH_HTML, "r", encoding="utf-8") as f:
+        html_text = f.read()
+
+    marker = "        const RAW_DATA = "
+    start_idx = html_text.find(marker)
+    if start_idx == -1:
+        marker = "const RAW_DATA = "
+        start_idx = html_text.find(marker)
+    if start_idx == -1:
+        raise ValueError("세트모델_검색기.html 내에서 'const RAW_DATA =' 위치를 찾을 수 없습니다.")
+
+    end_idx = html_text.find("\n", start_idx)
+    if end_idx == -1:
+        end_idx = len(html_text)
+
+    updated_html = (
+        html_text[:start_idx]
+        + f"        const RAW_DATA = {raw_json};"
+        + html_text[end_idx:]
+    )
+
+    with open(STANDALONE_SEARCH_HTML, "w", encoding="utf-8") as f:
+        f.write(updated_html)
+
+    if job:
+        job.add_log(f"🌐 단독 실행형 검색기 [세트모델_검색기.html] 최신 데이터({len(r_list):,}건) 반영 완료")
+
+    return STANDALONE_SEARCH_HTML
+
+
 def process_single_excel_file(
     file_path: str,
     overwrite_existing: bool,
@@ -297,10 +462,11 @@ def process_single_excel_file(
 ) -> int:
     """
     [의도]
-    원본 Excel 파일을 읽어 필수 4개 컬럼(생산 모델 코드, CHILD_DIVISION_CD,
-    CHILD_PROD_MODEL_CD, CHILD_PART_NO_DESC)과 EFFECTIVITY_DATE를 식별한 뒤,
-    EFFECTIVITY_DATE 값이 없는 행은 전부 삭제하고 A~D열 정리 + E열(간략 설명) +
-    F열(상세 설명)을 생성하여 `{원본파일명}_번역완료.xlsx`로 저장합니다.
+    원본 Excel 파일을 읽어 필수 컬럼과 EFFECTIVITY_DATE를 식별한 뒤,
+    EFFECTIVITY_DATE 값이 없는 행은 삭제하고 모델명마스터.xlsx 매칭(B열)을 수행하여
+    A(PROD_MODEL_CD), B(마스터_PROD_MODEL_CD), C(CHILD_PROD_MODEL_CD),
+    D(CHILD_PART_NO_DESC), E(CHILD_DIVISION_CD), F(간략 설명), G(상세 설명) 순으로
+    정렬한 `{원본파일명}_번역완료.xlsx`를 저장합니다.
     """
     orig_filename = os.path.basename(file_path)
     out_filename = get_output_filename(orig_filename)
@@ -309,15 +475,17 @@ def process_single_excel_file(
     job.update_progress(current_file=orig_filename, status_text=f"파일 로드 중: {orig_filename}")
     job.add_log(f"[{orig_filename}] 워크북 고속 로드 및 컬럼 분석 시작...")
 
+    master_map = _load_model_master_map(job)
     sheets_data = _read_excel_rows_fast(file_path)
 
-    # 1단계: 시트별 헤더 매핑 + EFFECTIVITY_DATE 공백 행 삭제 + A~D열 완전 중복 제거 + 고유 D열 추출
+    # 1단계: 시트별 헤더 매핑 + EFFECTIVITY_DATE 공백 행 삭제 + 마스터 매칭 + 중복 제거 + 고유 D열 추출
     filtered_sheets: List[tuple] = []
     unique_d_set = set()
     seen_row_keys = set()
     total_raw_rows = 0
     dropped_no_eff_rows = 0
     dropped_dup_rows = 0
+    matched_master_count = 0
     file_target_rows = 0
 
     for sheet_name, rows in sheets_data:
@@ -377,26 +545,37 @@ def process_single_excel_file(
 
             # pandas NaN 방지를 위해 빈 셀은 None으로 정규화
             a_clean = None if _is_empty_cell_value(a_val) else a_val
-            b_clean = None if _is_empty_cell_value(b_val) else b_val
+            div_clean = None if _is_empty_cell_value(b_val) else b_val
             c_clean = None if _is_empty_cell_value(c_val) else c_val
             d_clean = None if _is_empty_cell_value(d_val) else str(d_val).strip()
 
-            # A~D열 전체가 완전히 동일한 중복 행 제거 (공백 정규화 기준)
+            # 세트모델 CHILD_PROD_MODEL_CD와 모델명마스터 SALES_MODEL_CD 비교 -> 일치 시 마스터 PROD_MODEL_CD 매핑 (없으면 빈칸)
+            master_prod_cd: Optional[str] = None
+            if c_clean is not None and master_map:
+                c_lookup_key = str(c_clean).strip().upper()
+                master_prod_cd = master_map.get(c_lookup_key)
+
+            # A~E열 전체가 완전히 동일한 중복 행 제거 (공백 정규화 기준)
             row_key = (
                 "" if a_clean is None else str(a_clean).strip(),
-                "" if b_clean is None else str(b_clean).strip(),
+                "" if master_prod_cd is None else master_prod_cd,
                 "" if c_clean is None else str(c_clean).strip(),
                 "" if d_clean is None else d_clean,
+                "" if div_clean is None else str(div_clean).strip(),
             )
             if row_key in seen_row_keys:
                 dropped_dup_rows += 1
                 continue
             seen_row_keys.add(row_key)
 
+            if master_prod_cd is not None:
+                matched_master_count += 1
+
             if d_clean is not None:
                 unique_d_set.add(d_clean)
 
-            kept_rows.append((a_clean, b_clean, c_clean, d_clean))
+            # 출력 열 순서: A(PROD_MODEL_CD), B(마스터_PROD_MODEL_CD), C(CHILD_PROD_MODEL_CD), D(CHILD_PART_NO_DESC), E(CHILD_DIVISION_CD)
+            kept_rows.append((a_clean, master_prod_cd, c_clean, d_clean, div_clean))
 
         file_target_rows += len(kept_rows)
         filtered_sheets.append((sheet_name, kept_rows))
@@ -409,16 +588,16 @@ def process_single_excel_file(
             job.total_count = max(job.total_count, cumulative_done_base + file_target_rows)
 
     job.add_log(
-        f"[{orig_filename}] 원본 {total_raw_rows:,}건 중 EFFECTIVITY_DATE 미입력 {dropped_no_eff_rows:,}건 삭제, A~D열 중복 {dropped_dup_rows:,}건 제거 -> 유효 데이터 {file_target_rows:,}건 (고유 설명 {len(unique_d_set):,}개)"
+        f"[{orig_filename}] 원본 {total_raw_rows:,}건 중 EFFECTIVITY_DATE 미입력 {dropped_no_eff_rows:,}건 삭제, 중복 {dropped_dup_rows:,}건 제거 -> 유효 데이터 {file_target_rows:,}건 (마스터 매칭 {matched_master_count:,}건, 고유 설명 {len(unique_d_set):,}개)"
     )
 
-    # 2단계: 고유 D열 문장에 대해 E열(간략 설명) + F열(상세 설명) 사전 일괄 생성
+    # 2단계: 고유 D열 문장에 대해 F열(간략 설명) + G열(상세 설명) 사전 일괄 생성
     pair_map = GLOBAL_TRANSLATOR.translate_pair_batch(list(unique_d_set))
     with job.lock:
         job.unique_translated_count += len(unique_d_set)
         job.cache_hit_count += max(0, file_target_rows - len(unique_d_set))
 
-    # 3단계: A~F열만 포함한 새 Excel 워크북 생성 (write_only 고속 모드)
+    # 3단계: A~G열을 포함한 새 Excel 워크북 생성 (write_only 고속 모드)
     wb_out = openpyxl.Workbook(write_only=True)
     header_font = Font(name="맑은 고딕", size=10, bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
@@ -435,11 +614,12 @@ def process_single_excel_file(
         ws_out = wb_out.create_sheet(title=sheet_name)
         ws_out.freeze_panes = "A2"
         ws_out.column_dimensions["A"].width = 22
-        ws_out.column_dimensions["B"].width = 20
+        ws_out.column_dimensions["B"].width = 24
         ws_out.column_dimensions["C"].width = 24
         ws_out.column_dimensions["D"].width = 38
-        ws_out.column_dimensions["E"].width = 44
-        ws_out.column_dimensions["F"].width = 68
+        ws_out.column_dimensions["E"].width = 20
+        ws_out.column_dimensions["F"].width = 44
+        ws_out.column_dimensions["G"].width = 68
 
         # 1행 헤더 스타일 적용
         header_cells = []
@@ -451,7 +631,7 @@ def process_single_excel_file(
             header_cells.append(cell)
         ws_out.append(header_cells)
 
-        for idx_row, (a_val, b_val, c_val, d_val) in enumerate(kept_rows, start=2):
+        for idx_row, (a_val, master_b_val, c_val, d_val, div_e_val) in enumerate(kept_rows, start=2):
             if d_val is None:
                 brief_str = None
                 detail_str = None
@@ -474,7 +654,7 @@ def process_single_excel_file(
                                 "e_trans": brief_str,
                             })
 
-            ws_out.append([a_val, b_val, c_val, d_val, brief_str, detail_str])
+            ws_out.append([a_val, master_b_val, c_val, d_val, div_e_val, brief_str, detail_str])
 
             processed_in_file += 1
             if processed_in_file % batch_size == 0 or processed_in_file == file_target_rows:
@@ -490,7 +670,7 @@ def process_single_excel_file(
         status_text=f"결과 파일 저장 중: {out_filename}...",
         done_count=cumulative_done_base + processed_in_file,
     )
-    job.add_log(f"[{orig_filename}] A~F열 전처리 및 간략·상세 설명 생성 완료 -> {out_filename} 저장 중...")
+    job.add_log(f"[{orig_filename}] A~G열 전처리 및 간략·상세 설명 생성 완료 -> {out_filename} 저장 중...")
 
     try:
         wb_out.save(out_path)
@@ -519,6 +699,12 @@ def process_single_excel_file(
     job.add_log(
         f"✅ [{out_filename}] 저장 완료 (최종 {file_target_rows:,}건 / 날짜미입력 제외 {dropped_no_eff_rows:,}건 / 중복제거 {dropped_dup_rows:,}건, 크기: {out_size_str})"
     )
+
+    try:
+        _build_standalone_search_html(out_path, job)
+    except Exception as html_err:
+        job.add_log(f"⚠️ 단독 HTML 검색기(세트모델_검색기.html) 갱신 중 오류: {html_err}")
+
     return file_target_rows
 
 
@@ -776,28 +962,28 @@ def download_translated_file(
 
 
 # ─────────────────────────────────────────────────────────────
-# 세트모델 생산모델 검색기 인덱스 및 API (C열 -> A열 -> 전체 행 조회)
+# 세트모델 생산모델 검색기 인덱스 및 API (B·C열 -> A열 -> 전체 행 D~G열 조회)
 # ─────────────────────────────────────────────────────────────
 
-SEARCH_TARGET_FILE = os.path.join(BASE_DIR, "세트모델_완_번역완료.xlsx")
-GLOBAL_SEARCH_INDEX = SetModelSearchIndex(SEARCH_TARGET_FILE)
+# [의도] BASE_DIR 내 가장 최근에 생성/수정된 '*_번역완료.xlsx' 파일을 자동으로 선택합니다.
+GLOBAL_SEARCH_INDEX = SetModelSearchIndex(BASE_DIR)
 
 
 @app.get("/api/search/autocomplete")
-def search_autocomplete(q: str = Query("", description="검색할 하위 생산 모델 코드 일부")):
+def search_autocomplete(q: str = Query("", description="검색할 마스터 또는 하위 생산 모델 코드 일부")):
     """
     [의도]
-    C열(하위 생산 모델 코드) 중 입력 문자열이 포함된 후보 목록을 자동완성으로 반환합니다.
+    B열(마스터_PROD_MODEL_CD) 및 C열(CHILD_PROD_MODEL_CD) 중 입력 문자열이 포함된 후보 목록을 자동완성으로 반환합니다.
     """
     return GLOBAL_SEARCH_INDEX.autocomplete(q, limit=25)
 
 
 @app.get("/api/search")
-def search_by_child_model(q: str = Query("", description="하위 생산 모델 코드")):
+def search_by_child_model(q: str = Query("", description="마스터 또는 하위 생산 모델 코드")):
     """
     [의도]
-    C열 하위 생산 모델 코드를 검색하여 A열 생산 모델 코드를 확인한 뒤,
-    동일한 A열 생산 모델 코드를 가진 모든 행(A~E열)을 반환합니다.
+    B열(마스터_PROD_MODEL_CD) 또는 C열(CHILD_PROD_MODEL_CD)을 검색해 A열 생산 모델 코드를 확인한 뒤,
+    동일한 A열 생산 모델 코드를 가진 모든 행의 D~G열 정보를 반환합니다.
     """
     return GLOBAL_SEARCH_INDEX.search(q)
 
